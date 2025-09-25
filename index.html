@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Orden de Compra</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      padding: 20px;
+      background: #f4f4f4;
+    }
+    h1 {
+      text-align: center;
+      color: #333;
+    }
+    .cliente-form, .carrito, .admin, .admin-btn {
+      background: white;
+      padding: 15px;
+      margin: 10px auto;
+      border-radius: 10px;
+      max-width: 900px;
+      box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+    }
+    label {
+      display: block;
+      margin-top: 10px;
+    }
+    input, select {
+      width: 100%;
+      padding: 6px;
+      margin-top: 4px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 15px;
+    }
+    th, td {
+      padding: 8px;
+      border: 1px solid #ccc;
+      text-align: center;
+    }
+    button {
+      padding: 8px 12px;
+      margin-top: 10px;
+      cursor: pointer;
+    }
+    .btn-eliminar {
+      background: #e74c3c;
+      color: white;
+      border: none;
+    }
+    .btn-admin {
+      background: #3498db;
+      color: white;
+      border: none;
+    }
+    #admin-section {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+<h1>Orden de Compra</h1>
+
+<!-- Datos del Cliente -->
+<div class="cliente-form">
+  <h3>Datos del Cliente</h3>
+  <label>Nombre: <input type="text" id="cliente-nombre" required /></label>
+  <label>Dirección: <input type="text" id="cliente-direccion" required /></label>
+  <label>Ciudad: <input type="text" id="cliente-ciudad" required /></label>
+  <label>Teléfono: <input type="text" id="cliente-telefono" required /></label>
+</div>
+
+<!-- Selección de productos -->
+<div class="carrito">
+  <h3>Agregar Productos</h3>
+  <label>Producto:
+    <select id="producto-select"></select>
+  </label>
+  <label>Cantidad:
+    <input type="number" id="cantidad-producto" value="1" min="1" />
+  </label>
+  <button id="btn-agregar">Agregar al Carrito</button>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Producto</th>
+        <th>Precio</th>
+        <th>Cantidad</th>
+        <th>Subtotal</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody id="tabla-carrito"></tbody>
+  </table>
+  <h3 id="total-compra">Total: $0</h3>
+  <button id="btn-exportar">Exportar Orden en PDF</button>
+</div>
+
+<!-- Botón para ingresar al modo admin -->
+<div class="admin-btn">
+  <button class="btn-admin" onclick="mostrarLogin()">🔐 Ingresar como Administrador</button>
+</div>
+
+<!-- Modo Administrador -->
+<div id="admin-section" class="admin">
+  <h3>Administrador - Inventario</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Código</th>
+        <th>Descripción</th>
+        <th>Precio</th>
+        <th>Stock</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody id="tabla-inventario"></tbody>
+  </table>
+  <button onclick="agregarProductoInventario()">➕ Agregar Producto</button>
+  <button onclick="guardarInventario()">💾 Guardar Inventario</button>
+  <button onclick="salirAdmin()">🔙 Salir del Modo Admin</button>
+</div>
+
+<!-- Login Admin -->
+<div id="login-admin" style="display:none">
+  <h3>Contraseña de Administrador</h3>
+  <input type="password" id="admin-pass" />
+  <button onclick="verificarAdmin()">Entrar</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+  let inventario = [
+    { codigo: "PRO-L-1103", descripcion: "PROTECTOR LLAVE C", precio: 5000, stock: 2000 },
+    { codigo: "PRO-L-1104", descripcion: "PROTECTOR LLAVE N-MAX", precio: 12000, stock: 1165 },
+    { codigo: "TPX-1106", descripcion: "TAPA NMAX", precio: 9000, stock: 1000 },
+    { codigo: "AKT-NKD", descripcion: "KIT COMPLETO AKT NKD", precio: 320000, stock: 20 }
+  ];
+  let carrito = [];
+
+  const claveAdmin = "admin123";
+
+  function cargarProductos() {
+    const select = document.getElementById("producto-select");
+    select.innerHTML = '<option value="">Seleccione un producto</option>';
+    inventario.forEach((p, index) => {
+      select.innerHTML += `<option value="${index}">${p.descripcion} - $${p.precio.toLocaleString()} (Stock: ${p.stock})</option>`;
+    });
+  }
+
+  function agregarAlCarrito() {
+    const idx = document.getElementById("producto-select").value;
+    const cantidad = parseInt(document.getElementById("cantidad-producto").value);
+    if (idx === "" || cantidad < 1) return;
+
+    const prod = inventario[idx];
+    const existe = carrito.find(p => p.codigo === prod.codigo);
+
+    if (existe) {
+      if (existe.cantidad + cantidad > prod.stock) {
+        alert("Stock insuficiente.");
+        return;
+      }
+      existe.cantidad += cantidad;
+    } else {
+      if (cantidad > prod.stock) {
+        alert("Stock insuficiente.");
+        return;
+      }
+      carrito.push({ ...prod, cantidad });
+    }
+    renderizarCarrito();
+  }
+
+  function renderizarCarrito() {
+    const tbody = document.getElementById("tabla-carrito");
+    tbody.innerHTML = "";
+    let total = 0;
+    carrito.forEach((p, i) => {
+      const subtotal = p.precio * p.cantidad;
+      total += subtotal;
+      tbody.innerHTML += `
+        <tr>
+          <td>${p.descripcion}</td>
+          <td>$${p.precio.toLocaleString()}</td>
+          <td>${p.cantidad}</td>
+          <td>$${subtotal.toLocaleString()}</td>
+          <td><button onclick="eliminarProducto(${i})" class="btn-eliminar">X</button></td>
+        </tr>`;
+    });
+    document.getElementById("total-compra").innerText = `Total: $${total.toLocaleString()}`;
+  }
+
+  function eliminarProducto(index) {
+    carrito.splice(index, 1);
+    renderizarCarrito();
+  }
+
+  function exportarPDF() {
+    const nombre = document.getElementById("cliente-nombre").value.trim();
+    const direccion = document.getElementById("cliente-direccion").value.trim();
+    const ciudad = document.getElementById("cliente-ciudad").value.trim();
+    const telefono = document.getElementById("cliente-telefono").value.trim();
+
+    if (!nombre || !direccion || !ciudad || !telefono) {
+      alert("Por favor completa los datos del cliente.");
+      return;
+    }
+
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+    doc.setFontSize(12);
+    doc.text("ORDEN DE COMPRA", 14, 20);
+    doc.text(`Nombre: ${nombre}`, 14, 30);
+    doc.text(`Dirección: ${direccion}`, 14, 36);
+    doc.text(`Ciudad: ${ciudad}`, 14, 42);
+    doc.text(`Teléfono: ${telefono}`, 14, 48);
+
+    let y = 60;
+    doc.text("Productos:", 14, y);
+    y += 6;
+    carrito.forEach(p => {
+      doc.text(`${p.descripcion} - Cant: ${p.cantidad} - $${(p.precio * p.cantidad).toLocaleString()}`, 14, y);
+      y += 6;
+    });
+
+    const total = carrito.reduce((acc, p) => acc + p.precio * p.cantidad, 0);
+    y += 10;
+    doc.text(`Total: $${total.toLocaleString()}`, 14, y);
+    doc.save("orden-de-compra.pdf");
+  }
+
+  function mostrarLogin() {
+    document.getElementById("login-admin").style.display = "block";
+  }
+
+  function verificarAdmin() {
+    const pass = document.getElementById("admin-pass").value;
+    if (pass === claveAdmin) {
+      document.getElementById("admin-section").style.display = "block";
+      document.querySelector(".carrito").style.display = "none";
+      document.querySelector(".cliente-form").style.display = "none";
+      document.querySelector(".admin-btn").style.display = "none";
+      document.getElementById("login-admin").style.display = "none";
+      renderizarInventario();
+    } else {
+      alert("Contraseña incorrecta.");
+    }
+  }
+
+  function renderizarInventario() {
+    const tbody = document.getElementById("tabla-inventario");
+    tbody.innerHTML = "";
+    inventario.forEach((p, i) => {
+      tbody.innerHTML += `
+        <tr>
+          <td><input value="${p.codigo}" onchange="inventario[${i}].codigo = this.value" /></td>
+          <td><input value="${p.descripcion}" onchange="inventario[${i}].descripcion = this.value" /></td>
+          <td><input type="number" value="${p.precio}" onchange="inventario[${i}].precio = parseFloat(this.value)" /></td>
+          <td><input type="number" value="${p.stock}" onchange="inventario[${i}].stock = parseInt(this.value)" /></td>
+          <td><button onclick="eliminarProductoInventario(${i})" class="btn-eliminar">X</button></td>
+        </tr>`;
+    });
+  }
+
+  function agregarProductoInventario() {
+    inventario.push({ codigo: "", descripcion: "", precio: 0, stock: 0 });
+    renderizarInventario();
+  }
+
+  function eliminarProductoInventario(i) {
+    inventario.splice(i, 1);
+    renderizarInventario();
+  }
+
+  function guardarInventario() {
+    cargarProductos();
+    alert("Inventario actualizado.");
+  }
+
+  function salirAdmin() {
+    document.getElementById("admin-section").style.display = "none";
+    document.querySelector(".carrito").style.display = "block";
+    document.querySelector(".cliente-form").style.display = "block";
+    document.querySelector(".admin-btn").style.display = "block";
+    cargarProductos();
+  }
+
+  cargarProductos();
+</script>
+</body>
+</html>
+
